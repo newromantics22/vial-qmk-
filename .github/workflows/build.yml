@@ -1,5 +1,5 @@
 name: Build IBM 3178 Firmware
-on: [workflow_dispatch] # 버튼을 눌러 수동으로 빌드를 켤 수 있게 만듭니다.
+on: [workflow_dispatch]
 
 jobs:
   build:
@@ -26,9 +26,10 @@ jobs:
           python3 -m pip install --break-system-packages -r requirements.txt || true
           python3 -m pip install --break-system-packages qmk
 
-      - name: Compile 3178 Firmware
+      - name: Compile 3178 Firmware (Diagnostic default + Vial Solenoid)
         run: |
           make xwhatsit/ibm/3178/universal:default SKIP_GIT=true
+          make xwhatsit/ibm/3178/universal:vial SKIP_GIT=true
 
       - name: Upload Result Firmware
         uses: actions/upload-artifact@v4

@@ -1,0 +1,17 @@
+VIA_ENABLE = yes
+VIAL_ENABLE = yes
+VIAL_INSECURE = yes
+LTO_ENABLE = yes
+
+HAPTIC_ENABLE += SOLENOID
+
+# Flash optimization for ATmega32U4 (28,672 bytes usable with Caterina bootloader)
+MOUSEKEY_ENABLE = no
+COMMAND_ENABLE = no
+CONSOLE_ENABLE = no
+SPACE_CADET_ENABLE = no
+GRAVE_ESC_ENABLE = no
+MAGIC_ENABLE = no
+QMK_SETTINGS = no
+TAP_DANCE_ENABLE = no
+COMBO_ENABLE = no

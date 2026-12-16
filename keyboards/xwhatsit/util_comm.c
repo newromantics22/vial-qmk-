@@ -36,11 +36,16 @@ extern const char PROGMEM KEYBOARD_FILENAME[]; // This must be defined in keyboa
 
 static const uint8_t magic[] = UTIL_COMM_MAGIC;
 
+#ifdef VIA_ENABLE
 void raw_hid_receive_kb(uint8_t *data, uint8_t length) {
+#else
+void raw_hid_receive(uint8_t *data, uint8_t length) {
+#endif
     if (0 != memcmp(data, magic, sizeof(magic))) {
         return;
     }
     uint8_t response[RAW_EPSIZE];
+    memset(response, 0, sizeof(response));
     memcpy(response, magic, sizeof(magic));
     response[2] = UTIL_COMM_RESPONSE_ERROR;
     switch (data[2])
@@ -226,5 +231,9 @@ void raw_hid_receive_kb(uint8_t *data, uint8_t length) {
         default:
             break;
     }
+#ifdef VIA_ENABLE
+    memcpy(data, response, sizeof(response));
+#else
     raw_hid_send(response, sizeof(response));
+#endif
 }
