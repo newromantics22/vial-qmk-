@@ -80,7 +80,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define USING_SOLENOID_ENABLE_PIN HAPTIC_ENABLE_PIN
 #define HAPTIC_OFF_IN_LOW_POWER 1
 #define SOLENOID_PIN D2
-#define SOLENOID_DEFAULT_DWELL 4
+#define SOLENOID_DEFAULT_DWELL 12
 #define SOLENOID_MIN_DWELL 4
 //#define SOLENOID_MAX_DWELL 100
 #define NO_HAPTIC_MOD

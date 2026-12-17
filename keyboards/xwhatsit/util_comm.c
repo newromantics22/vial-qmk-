@@ -21,6 +21,11 @@
 #include <string.h>
 #include <tmk_core/common/eeprom.h>
 #include <progmem.h>
+#ifdef SOLENOID_ENABLE
+#include "haptic.h"
+#include "solenoid.h"
+extern haptic_config_t haptic_config;
+#endif
 
 #if defined(KEYBOARD_SHARED_EP) && defined(RAW_ENABLE)
 #error "Enabling the KEYBOARD_SHARED_EP will make the util be unable to communicate with the firmware, because due to hidapi limiations, the util can't figure out which interface to talk to, so it hardcodes interface zero."
@@ -228,6 +233,56 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                 response[3] = test_single(255, 0, NULL);
                 break;
             }
+        case UTIL_COMM_GET_SOLENOID:
+            #ifdef SOLENOID_ENABLE
+            response[2] = UTIL_COMM_RESPONSE_OK;
+            response[3] = haptic_config.enable ? 1 : 0;
+            response[4] = haptic_config.dwell;
+            response[5] = SOLENOID_MIN_DWELL;
+            response[6] = SOLENOID_MAX_DWELL;
+            response[7] = haptic_config.feedback;
+            response[8] = haptic_config.buzz ? 1 : 0;
+            #endif
+            break;
+        case UTIL_COMM_SET_SOLENOID:
+            #ifdef SOLENOID_ENABLE
+            {
+                if (data[3] <= 1) {
+                    if (data[3]) {
+                        haptic_enable();
+                    } else {
+                        haptic_disable();
+                    }
+                }
+                if (data[4] != 0xFF) {
+                    uint8_t dwell = data[4];
+                    if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
+                    if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
+                    solenoid_set_dwell(dwell);
+                    haptic_set_dwell(dwell);
+                }
+                if (data[5] < HAPTIC_FEEDBACK_MAX) {
+                    haptic_set_feedback(data[5]);
+                }
+                if (data[6] <= 1) {
+                    haptic_set_buzz(data[6]);
+                }
+                response[2] = UTIL_COMM_RESPONSE_OK;
+                response[3] = haptic_config.enable ? 1 : 0;
+                response[4] = haptic_config.dwell;
+                response[5] = SOLENOID_MIN_DWELL;
+                response[6] = SOLENOID_MAX_DWELL;
+                response[7] = haptic_config.feedback;
+                response[8] = haptic_config.buzz ? 1 : 0;
+            }
+            #endif
+            break;
+        case UTIL_COMM_TEST_SOLENOID:
+            #ifdef SOLENOID_ENABLE
+            solenoid_fire();
+            response[2] = UTIL_COMM_RESPONSE_OK;
+            #endif
+            break;
         default:
             break;
     }
