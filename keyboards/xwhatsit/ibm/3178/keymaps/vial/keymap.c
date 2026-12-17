@@ -15,6 +15,11 @@
  */
 #include QMK_KEYBOARD_H
 
+#ifdef SOLENOID_ENABLE
+#include "haptic.h"
+#include "solenoid.h"
+#endif
+
 enum layer_names {
     _BASE,
     _FN,
@@ -38,10 +43,41 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
                           _______,                          MO(_FN2),                                                               _______, _______
     ),
     [_FN2] = LAYOUT(
-        _______, _______, _______,  _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,           _______,   _______,    _______, _______, _______,
+        _______, _______, _______,  USER00,  USER01,  USER02,  USER03, _______, _______, _______, _______, _______, _______, _______, _______, _______,           _______,   _______,    _______, _______, _______,
         _______, _______, _______,    _______, _______,EEPROM_RESET,RESET, _______, _______, _______, _______, _______, _______, _______, _______, _______,        _______,   _______,    _______, _______, _______,
         _______, _______, _______,      HPT_DWLD, HPT_TOG, DEBUG  , HPT_DWLI, _______, _______, _______, _______, _______, _______, _______, _______, _______,       _______,   _______,    _______, _______, _______,
         _______, _______, _______,_______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,                      _______,   _______,    _______, _______, _______,
                           _______,                           _______,                                                               _______, _______
     )
 };
+
+#ifdef SOLENOID_ENABLE
+static void apply_solenoid_preset(uint8_t dwell) {
+    if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
+    if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
+    solenoid_set_dwell(dwell);
+    haptic_set_dwell(dwell);
+    haptic_enable();
+    solenoid_fire();
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed) {
+        switch (keycode) {
+            case USER00:
+                apply_solenoid_preset(1);
+                return false;
+            case USER01:
+                apply_solenoid_preset(4);
+                return false;
+            case USER02:
+                apply_solenoid_preset(16);
+                return false;
+            case USER03:
+                apply_solenoid_preset(24);
+                return false;
+        }
+    }
+    return true;
+}
+#endif
