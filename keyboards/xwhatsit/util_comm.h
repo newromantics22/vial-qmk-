@@ -49,4 +49,19 @@ enum response {
     UTIL_COMM_RESPONSE_ERROR
 };
 
+#define SOLENOID_KEY_MODE_ALL            0
+#define SOLENOID_KEY_MODE_SPECIAL_ONLY   1
+#define SOLENOID_KEY_MODE_ALWAYS_SPECIAL 2
+
+#define SOLENOID_SPEC_ENTER  (1 << 0)
+#define SOLENOID_SPEC_SPACE  (1 << 1)
+#define SOLENOID_SPEC_BKSP   (1 << 2)
+#define SOLENOID_SPEC_TAB    (1 << 3)
+#define SOLENOID_SPEC_ESC    (1 << 4)
+#define SOLENOID_SPEC_MODS   (1 << 5)
+
+#ifdef SOLENOID_ENABLE
+uint8_t solenoid_ext_cycle_mode(void);
+#endif
+
 #endif

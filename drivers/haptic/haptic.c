@@ -317,6 +317,10 @@ bool exclude_haptic_key(uint16_t keycode, keyrecord_t *record) {
 }
 #endif
 
+__attribute__((weak)) bool process_haptic_kb(uint16_t keycode, keyrecord_t *record) {
+    return true;
+}
+
 bool process_haptic(uint16_t keycode, keyrecord_t *record) {
     bool haptic_exclusion_key = false;
     if (keycode == HPT_ON && record->event.pressed) {
@@ -357,6 +361,10 @@ bool process_haptic(uint16_t keycode, keyrecord_t *record) {
     }
     if (keycode == HPT_COND && record->event.pressed) {
         haptic_cont_decrease();
+    }
+
+    if (!process_haptic_kb(keycode, record)) {
+        return true;
     }
 
     if (haptic_config.enable) {
