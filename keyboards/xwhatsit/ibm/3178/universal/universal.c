@@ -16,6 +16,7 @@
 
 #include "universal.h"
 #include <progmem.h>
+#include "../../../util_comm.h"
 
 const char PROGMEM KEYBOARD_FILENAME[] = __FILE__; // used by util_comm
 
@@ -23,6 +24,20 @@ void keyboard_post_init_kb(void)
 {
 //    debug_enable=true;
 //    debug_matrix=true;
+}
+
+void matrix_init_kb(void) {
+#ifdef SOLENOID_ENABLE
+    solenoid_ext_init();
+#endif
+    matrix_init_user();
+}
+
+void matrix_scan_kb(void) {
+#ifdef SOLENOID_ENABLE
+    solenoid_ext_task();
+#endif
+    matrix_scan_user();
 }
 
 // Optional override functions below.

@@ -80,6 +80,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define USING_SOLENOID_ENABLE_PIN HAPTIC_ENABLE_PIN
 #define HAPTIC_OFF_IN_LOW_POWER 1
 #define SOLENOID_PIN D2
+#define SOLENOID_SWITCH_PIN E6
 #define SOLENOID_DEFAULT_DWELL 12
 #define SOLENOID_MIN_DWELL 1
 //#define SOLENOID_MAX_DWELL 100
@@ -90,7 +91,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // from here: https://deskthority.net/viewtopic.php?f=7&t=24597 supporting the
 // AT lock lights header
 #define LED_NUM_LOCK_PIN D7
+#ifndef SOLENOID_SWITCH_PIN
 #define LED_CAPS_LOCK_PIN E6
+#endif
 #define LED_SCROLL_LOCK_PIN B6
 
 #include "../../../post_config.h"

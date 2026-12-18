@@ -20,11 +20,15 @@
 #include "matrix_manipulate.h"
 #include <string.h>
 #include <tmk_core/common/eeprom.h>
+#include <tmk_core/common/eeconfig.h>
 #include <progmem.h>
 #ifdef SOLENOID_ENABLE
 #include "haptic.h"
 #include "solenoid.h"
 extern haptic_config_t haptic_config;
+extern bool solenoid_on;
+
+#define SOLENOID_PRESETS_MAGIC 0x3178
 
 typedef union {
     uint32_t raw;
@@ -38,6 +42,16 @@ typedef union {
 
 static solenoid_ext_config_t solenoid_ext;
 static bool solenoid_ext_loaded = false;
+static uint16_t solenoid_presets[4] = { 15, 40, 160, 240 };
+static bool solenoid_presets_loaded = false;
+static bool sol_power_on = true;
+
+#ifdef SOLENOID_SWITCH_PIN
+static bool sw_initialized = false;
+static bool sw_last_raw = true;
+static bool sw_stable = true;
+static uint16_t sw_change_time = 0;
+#endif
 
 static void solenoid_ext_ensure_loaded(void) {
     if (solenoid_ext_loaded) return;
@@ -50,6 +64,105 @@ static void solenoid_ext_ensure_loaded(void) {
         eeconfig_update_user(solenoid_ext.raw);
     }
     solenoid_ext_loaded = true;
+}
+
+static uint16_t clamp_preset_tenths(uint16_t v) {
+    if (v < SOLENOID_MIN_DWELL_TENTHS) return SOLENOID_MIN_DWELL_TENTHS;
+    if (v > SOLENOID_MAX_DWELL_TENTHS) return SOLENOID_MAX_DWELL_TENTHS;
+    return v;
+}
+
+static void solenoid_presets_save(void) {
+    uint32_t p01 = ((uint32_t)solenoid_presets[0]) | (((uint32_t)solenoid_presets[1]) << 16);
+    uint32_t p23 = ((uint32_t)solenoid_presets[2]) | (((uint32_t)solenoid_presets[3]) << 16);
+    eeprom_update_dword(EECONFIG_RGBLIGHT, p01);
+    eeprom_update_dword(EECONFIG_LED_MATRIX, p23);
+    eeprom_update_word(EECONFIG_LED_MATRIX_EXTENDED, SOLENOID_PRESETS_MAGIC);
+}
+
+static void solenoid_presets_ensure_loaded(void) {
+    if (solenoid_presets_loaded) return;
+    if (eeprom_read_word(EECONFIG_LED_MATRIX_EXTENDED) != SOLENOID_PRESETS_MAGIC) {
+        solenoid_presets[0] = 15;
+        solenoid_presets[1] = 40;
+        solenoid_presets[2] = 160;
+        solenoid_presets[3] = 240;
+        solenoid_presets_save();
+    } else {
+        uint32_t p01 = eeprom_read_dword(EECONFIG_RGBLIGHT);
+        uint32_t p23 = eeprom_read_dword(EECONFIG_LED_MATRIX);
+        solenoid_presets[0] = clamp_preset_tenths((uint16_t)(p01 & 0xFFFF));
+        solenoid_presets[1] = clamp_preset_tenths((uint16_t)((p01 >> 16) & 0xFFFF));
+        solenoid_presets[2] = clamp_preset_tenths((uint16_t)(p23 & 0xFFFF));
+        solenoid_presets[3] = clamp_preset_tenths((uint16_t)((p23 >> 16) & 0xFFFF));
+    }
+    solenoid_presets_loaded = true;
+}
+
+static void solenoid_ext_update_enable_pin(void) {
+#ifdef USING_SOLENOID_ENABLE_PIN
+    bool need_power = haptic_config.enable ||
+                      (solenoid_ext.key_mode == SOLENOID_KEY_MODE_ALWAYS_SPECIAL &&
+                       (solenoid_ext.special_mask & 0x3F) != 0);
+    if (!need_power && solenoid_on) return;
+    if (need_power != sol_power_on) {
+        writePin(USING_SOLENOID_ENABLE_PIN, need_power ? 1 : 0);
+        sol_power_on = need_power;
+        if (need_power) {
+            wait_ms(12);
+        }
+    }
+#endif
+}
+
+void solenoid_ext_init(void) {
+    solenoid_ext_ensure_loaded();
+    solenoid_presets_ensure_loaded();
+#ifdef SOLENOID_SWITCH_PIN
+    setPinInputHigh(SOLENOID_SWITCH_PIN);
+    wait_us(50);
+    sw_last_raw = readPin(SOLENOID_SWITCH_PIN);
+    sw_stable = sw_last_raw;
+    sw_change_time = timer_read();
+    sw_initialized = true;
+#endif
+    solenoid_ext_update_enable_pin();
+}
+
+void solenoid_ext_task(void) {
+    solenoid_ext_ensure_loaded();
+#ifdef SOLENOID_SWITCH_PIN
+    if (sw_initialized) {
+        bool raw = readPin(SOLENOID_SWITCH_PIN);
+        if (raw != sw_last_raw) {
+            sw_last_raw = raw;
+            sw_change_time = timer_read();
+        } else if (raw != sw_stable && timer_elapsed(sw_change_time) >= 25) {
+            sw_stable = raw;
+            bool invert = (solenoid_ext.special_mask & SOLENOID_FLAG_INVERT_SW) != 0;
+            bool want_on = invert ? sw_stable : !sw_stable;
+            if (want_on) {
+                haptic_enable();
+                solenoid_ext_update_enable_pin();
+                solenoid_fire_tenths(haptic_get_dwell_tenths());
+            } else {
+                haptic_disable();
+            }
+        }
+    }
+#endif
+    solenoid_ext_update_enable_pin();
+}
+
+void solenoid_ext_apply_preset(uint8_t slot) {
+    if (slot >= 4) return;
+    solenoid_ext_ensure_loaded();
+    solenoid_presets_ensure_loaded();
+    uint16_t dt = solenoid_presets[slot];
+    haptic_set_dwell_tenths(dt);
+    haptic_enable();
+    solenoid_ext_update_enable_pin();
+    solenoid_fire_tenths(dt);
 }
 
 static bool is_special_solenoid_key(uint16_t keycode, keyrecord_t *record, uint8_t mask) {
@@ -91,7 +204,7 @@ static void solenoid_ext_set_special_dwell_tenths(uint16_t dt) {
 
 bool process_haptic_kb(uint16_t keycode, keyrecord_t *record) {
     solenoid_ext_ensure_loaded();
-    bool is_special = is_special_solenoid_key(keycode, record, solenoid_ext.special_mask);
+    bool is_special = is_special_solenoid_key(keycode, record, solenoid_ext.special_mask & 0x3F);
     bool allow_fire = false;
     switch (solenoid_ext.key_mode) {
         case SOLENOID_KEY_MODE_SPECIAL_ONLY:
@@ -347,7 +460,7 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                 response[7]  = haptic_config.feedback;
                 response[8]  = haptic_config.buzz ? 1 : 0;
                 response[9]  = solenoid_ext.key_mode;
-                response[10] = solenoid_ext.special_mask;
+                response[10] = solenoid_ext.special_mask & 0x3F;
                 response[11] = solenoid_ext.special_dwell;
                 response[12] = 2;
                 response[13] = dt & 0xFF;
@@ -355,6 +468,12 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                 response[15] = st & 0xFF;
                 response[16] = (st >> 8) & 0xFF;
                 response[17] = SOLENOID_MIN_DWELL_TENTHS;
+                response[18] = (solenoid_ext.special_mask & SOLENOID_FLAG_INVERT_SW) ? 1 : 0;
+                #ifdef SOLENOID_SWITCH_PIN
+                response[19] = readPin(SOLENOID_SWITCH_PIN) ? 0 : 1;
+                #else
+                response[19] = 0xFF;
+                #endif
             }
             #endif
             break;
@@ -404,9 +523,17 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                     solenoid_ext.key_mode = data[7];
                 }
                 if (data[8] != 0xFF) {
-                    solenoid_ext.special_mask = data[8] & 0x3F;
+                    solenoid_ext.special_mask = (solenoid_ext.special_mask & SOLENOID_FLAG_INVERT_SW) | (data[8] & 0x3F);
+                }
+                if (data[10] == 2 && data[15] <= 1) {
+                    if (data[15]) {
+                        solenoid_ext.special_mask |= SOLENOID_FLAG_INVERT_SW;
+                    } else {
+                        solenoid_ext.special_mask &= ~SOLENOID_FLAG_INVERT_SW;
+                    }
                 }
                 eeconfig_update_user(solenoid_ext.raw);
+                solenoid_ext_update_enable_pin();
                 {
                     uint16_t dt = haptic_get_dwell_tenths();
                     uint16_t st = solenoid_ext_get_special_dwell_tenths();
@@ -418,7 +545,7 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                     response[7]  = haptic_config.feedback;
                     response[8]  = haptic_config.buzz ? 1 : 0;
                     response[9]  = solenoid_ext.key_mode;
-                    response[10] = solenoid_ext.special_mask;
+                    response[10] = solenoid_ext.special_mask & 0x3F;
                     response[11] = solenoid_ext.special_dwell;
                     response[12] = 2;
                     response[13] = dt & 0xFF;
@@ -426,6 +553,12 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                     response[15] = st & 0xFF;
                     response[16] = (st >> 8) & 0xFF;
                     response[17] = SOLENOID_MIN_DWELL_TENTHS;
+                    response[18] = (solenoid_ext.special_mask & SOLENOID_FLAG_INVERT_SW) ? 1 : 0;
+                    #ifdef SOLENOID_SWITCH_PIN
+                    response[19] = readPin(SOLENOID_SWITCH_PIN) ? 0 : 1;
+                    #else
+                    response[19] = 0xFF;
+                    #endif
                 }
             }
             #endif
@@ -433,6 +566,13 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
         case UTIL_COMM_TEST_SOLENOID:
             #ifdef SOLENOID_ENABLE
             {
+                #ifdef USING_SOLENOID_ENABLE_PIN
+                if (!sol_power_on) {
+                    writePin(USING_SOLENOID_ENABLE_PIN, 1);
+                    sol_power_on = true;
+                    wait_ms(12);
+                }
+                #endif
                 if (data[4] == 2) {
                     uint16_t dt = data[5] | ((uint16_t)data[6] << 8);
                     if (dt == 0) {
@@ -450,6 +590,33 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                     }
                 }
                 response[2] = UTIL_COMM_RESPONSE_OK;
+            }
+            #endif
+            break;
+        case UTIL_COMM_GET_PRESETS:
+            #ifdef SOLENOID_ENABLE
+            solenoid_presets_ensure_loaded();
+            response[2] = UTIL_COMM_RESPONSE_OK;
+            for (uint8_t i = 0; i < 4; i++) {
+                response[3 + i * 2] = solenoid_presets[i] & 0xFF;
+                response[4 + i * 2] = (solenoid_presets[i] >> 8) & 0xFF;
+            }
+            #endif
+            break;
+        case UTIL_COMM_SET_PRESETS:
+            #ifdef SOLENOID_ENABLE
+            solenoid_presets_ensure_loaded();
+            for (uint8_t i = 0; i < 4; i++) {
+                uint16_t val = data[3 + i * 2] | ((uint16_t)data[4 + i * 2] << 8);
+                if (val != 0xFFFF) {
+                    solenoid_presets[i] = clamp_preset_tenths(val);
+                }
+            }
+            solenoid_presets_save();
+            response[2] = UTIL_COMM_RESPONSE_OK;
+            for (uint8_t i = 0; i < 4; i++) {
+                response[3 + i * 2] = solenoid_presets[i] & 0xFF;
+                response[4 + i * 2] = (solenoid_presets[i] >> 8) & 0xFF;
             }
             #endif
             break;

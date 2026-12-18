@@ -42,6 +42,8 @@ enum command {
     UTIL_COMM_GET_SOLENOID = 0x20,
     UTIL_COMM_SET_SOLENOID = 0x21,
     UTIL_COMM_TEST_SOLENOID = 0x22,
+    UTIL_COMM_GET_PRESETS = 0x23,
+    UTIL_COMM_SET_PRESETS = 0x24,
 };
 
 enum response {
@@ -59,9 +61,13 @@ enum response {
 #define SOLENOID_SPEC_TAB    (1 << 3)
 #define SOLENOID_SPEC_ESC    (1 << 4)
 #define SOLENOID_SPEC_MODS   (1 << 5)
+#define SOLENOID_FLAG_INVERT_SW (1 << 6)
 
 #ifdef SOLENOID_ENABLE
 uint8_t solenoid_ext_cycle_mode(void);
+void solenoid_ext_init(void);
+void solenoid_ext_task(void);
+void solenoid_ext_apply_preset(uint8_t slot);
 #endif
 
 #endif
