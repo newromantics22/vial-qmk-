@@ -35,19 +35,22 @@ void haptic_init(void) {
     }
     haptic_config.raw = eeconfig_read_haptic();
 #ifdef SOLENOID_ENABLE
-    solenoid_set_dwell(haptic_config.dwell);
-#endif
-    if ((haptic_config.raw == 0)
-#ifdef SOLENOID_ENABLE
-        || (haptic_config.dwell == 0)
-#endif
-    ) {
+    uint8_t  dwell_frac = (haptic_config.amplitude & 0x0F) <= 9 ? (haptic_config.amplitude & 0x0F) : 0;
+    uint16_t dwell_t    = (uint16_t)haptic_config.dwell * 10 + dwell_frac;
+    if ((haptic_config.raw == 0) || (haptic_config.raw == 0xFFFFFFFFUL) || (dwell_t < SOLENOID_MIN_DWELL_TENTHS)) {
+        haptic_reset();
+    } else {
+        solenoid_set_dwell_tenths(dwell_t);
+    }
+#else
+    if (haptic_config.raw == 0) {
         // this will be called, if the eeprom is not corrupt,
         // but the previous firmware didn't have haptic enabled,
         // or the previous firmware didn't have solenoid enabled,
         // and the current one has solenoid enabled.
         haptic_reset();
     }
+#endif
 #ifdef SOLENOID_ENABLE
     solenoid_setup();
     dprintf("Solenoid driver initialized\n");
@@ -135,7 +138,8 @@ void haptic_dwell_increase(void) {
         // if we overshoot the max, then cap at max
         next_dwell = SOLENOID_MAX_DWELL;
     }
-    solenoid_set_dwell(next_dwell);
+    haptic_config.amplitude &= 0xF0;
+    solenoid_set_dwell_tenths((uint16_t)next_dwell * 10);
 #else
     int16_t next_dwell = ((int16_t)haptic_config.dwell) + 1;
 #endif
@@ -152,7 +156,8 @@ void haptic_dwell_decrease(void) {
         // if we go below min, then we cap to min
         next_dwell = SOLENOID_MIN_DWELL;
     }
-    solenoid_set_dwell(next_dwell);
+    haptic_config.amplitude &= 0xF0;
+    solenoid_set_dwell_tenths((uint16_t)next_dwell * 10);
 #else
     int16_t next_dwell = ((int16_t)haptic_config.dwell) - 1;
 #endif
@@ -168,10 +173,11 @@ void haptic_reset(void) {
     haptic_config.mode = mode;
 #endif
 #ifdef SOLENOID_ENABLE
-    uint8_t dwell       = SOLENOID_DEFAULT_DWELL;
-    haptic_config.dwell = dwell;
-    haptic_config.buzz  = SOLENOID_DEFAULT_BUZZ;
-    solenoid_set_dwell(dwell);
+    uint8_t dwell           = SOLENOID_DEFAULT_DWELL;
+    haptic_config.dwell     = dwell;
+    haptic_config.buzz      = SOLENOID_DEFAULT_BUZZ;
+    haptic_config.amplitude = 0;
+    solenoid_set_dwell_tenths((uint16_t)dwell * 10);
 #else
     // This is to trigger haptic_reset again, if solenoid is enabled in the future.
     haptic_config.dwell = 0;
@@ -204,6 +210,9 @@ void haptic_set_amplitude(uint8_t amp) {
 }
 
 void haptic_set_buzz(uint8_t buzz) {
+#ifdef SOLENOID_ENABLE
+    solenoid_stop();
+#endif
     haptic_config.buzz = buzz;
     eeconfig_update_haptic(haptic_config.raw);
     xprintf("haptic_config.buzz = %u\n", haptic_config.buzz);
@@ -213,6 +222,24 @@ void haptic_set_dwell(uint8_t dwell) {
     haptic_config.dwell = dwell;
     eeconfig_update_haptic(haptic_config.raw);
     xprintf("haptic_config.dwell = %u\n", haptic_config.dwell);
+}
+
+void haptic_set_dwell_tenths(uint16_t dwell_tenths) {
+#ifdef SOLENOID_ENABLE
+    if (dwell_tenths < SOLENOID_MIN_DWELL_TENTHS) dwell_tenths = SOLENOID_MIN_DWELL_TENTHS;
+    if (dwell_tenths > SOLENOID_MAX_DWELL_TENTHS) dwell_tenths = SOLENOID_MAX_DWELL_TENTHS;
+    solenoid_set_dwell_tenths(dwell_tenths);
+#endif
+    haptic_config.dwell     = (uint8_t)(dwell_tenths / 10);
+    haptic_config.amplitude = (haptic_config.amplitude & 0xF0) | ((uint8_t)(dwell_tenths % 10) & 0x0F);
+    eeconfig_update_haptic(haptic_config.raw);
+    xprintf("haptic_config.dwell = %u.%u\n", haptic_config.dwell, haptic_config.amplitude & 0x0F);
+}
+
+uint16_t haptic_get_dwell_tenths(void) {
+    uint8_t frac = (haptic_config.amplitude & 0x0F);
+    if (frac > 9) frac = 0;
+    return (uint16_t)haptic_config.dwell * 10 + frac;
 }
 
 uint8_t haptic_get_mode(void) {

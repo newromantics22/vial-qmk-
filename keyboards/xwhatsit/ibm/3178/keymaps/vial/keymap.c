@@ -53,29 +53,26 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 };
 
 #ifdef SOLENOID_ENABLE
-static void apply_solenoid_preset(uint8_t dwell) {
-    if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
-    if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
-    solenoid_set_dwell(dwell);
-    haptic_set_dwell(dwell);
+static void apply_solenoid_preset(uint16_t dwell_tenths) {
+    haptic_set_dwell_tenths(dwell_tenths);
     haptic_enable();
-    solenoid_fire();
+    solenoid_fire_tenths(dwell_tenths);
 }
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed) {
         switch (keycode) {
             case USER00:
-                apply_solenoid_preset(1);
+                apply_solenoid_preset(15);
                 return false;
             case USER01:
-                apply_solenoid_preset(4);
+                apply_solenoid_preset(40);
                 return false;
             case USER02:
-                apply_solenoid_preset(16);
+                apply_solenoid_preset(160);
                 return false;
             case USER03:
-                apply_solenoid_preset(24);
+                apply_solenoid_preset(240);
                 return false;
             case USER04:
                 solenoid_ext_cycle_mode();

@@ -29,6 +29,22 @@
 #    define SOLENOID_MIN_DWELL 4
 #endif
 
+#ifndef SOLENOID_MIN_DWELL_TENTHS
+#    define SOLENOID_MIN_DWELL_TENTHS 5
+#endif
+
+#ifndef SOLENOID_MAX_DWELL_TENTHS
+#    define SOLENOID_MAX_DWELL_TENTHS (SOLENOID_MAX_DWELL * 10)
+#endif
+
+#ifndef SOLENOID_COOLDOWN_TENTHS
+#    define SOLENOID_COOLDOWN_TENTHS 100
+#endif
+
+#ifndef SOLENOID_QUEUE_SIZE
+#    define SOLENOID_QUEUE_SIZE 4
+#endif
+
 #ifndef SOLENOID_DWELL_STEP_SIZE
 #    define SOLENOID_DWELL_STEP_SIZE 1
 #endif
@@ -54,9 +70,12 @@ void solenoid_buzz_off(void);
 void solenoid_set_buzz(int buzz);
 
 void solenoid_set_dwell(uint8_t dwell);
+void solenoid_set_dwell_tenths(uint16_t dwell_tenths);
+uint16_t solenoid_get_dwell_tenths(void);
 
 void solenoid_stop(void);
 void solenoid_fire(void);
+void solenoid_fire_tenths(uint16_t dwell_tenths);
 
 void solenoid_check(void);
 

@@ -68,35 +68,51 @@ static bool is_special_solenoid_key(uint16_t keycode, keyrecord_t *record, uint8
     return false;
 }
 
+static uint16_t solenoid_ext_get_special_dwell_tenths(void) {
+    uint8_t frac = (haptic_config.amplitude >> 4) & 0x0F;
+    if (frac > 9) frac = 0;
+    uint16_t dt = (uint16_t)solenoid_ext.special_dwell * 10 + frac;
+    return (dt >= SOLENOID_MIN_DWELL_TENTHS) ? dt : 0;
+}
+
+static void solenoid_ext_set_special_dwell_tenths(uint16_t dt) {
+    if (dt == 0) {
+        solenoid_ext.special_dwell = 0;
+        haptic_config.amplitude &= 0x0F;
+    } else {
+        if (dt < SOLENOID_MIN_DWELL_TENTHS) dt = SOLENOID_MIN_DWELL_TENTHS;
+        if (dt > SOLENOID_MAX_DWELL_TENTHS) dt = SOLENOID_MAX_DWELL_TENTHS;
+        solenoid_ext.special_dwell = (uint8_t)(dt / 10);
+        haptic_config.amplitude = (haptic_config.amplitude & 0x0F) | (((uint8_t)(dt % 10) & 0x0F) << 4);
+    }
+    eeconfig_update_haptic(haptic_config.raw);
+    eeconfig_update_user(solenoid_ext.raw);
+}
+
 bool process_haptic_kb(uint16_t keycode, keyrecord_t *record) {
     solenoid_ext_ensure_loaded();
     bool is_special = is_special_solenoid_key(keycode, record, solenoid_ext.special_mask);
-    bool is_mod_or_layer = IS_MOD(keycode) ||
-                           (keycode >= QK_MOMENTARY && keycode <= QK_MOMENTARY_MAX) ||
-                           (((keycode >= QK_MOD_TAP && keycode <= QK_MOD_TAP_MAX) ||
-                             (keycode >= QK_LAYER_TAP && keycode <= QK_LAYER_TAP_MAX)) &&
-                            record->tap.count == 0);
     bool allow_fire = false;
     switch (solenoid_ext.key_mode) {
         case SOLENOID_KEY_MODE_SPECIAL_ONLY:
             allow_fire = haptic_config.enable && is_special;
             break;
         case SOLENOID_KEY_MODE_ALWAYS_SPECIAL:
-            allow_fire = is_special || (haptic_config.enable && !is_mod_or_layer);
+            allow_fire = is_special || haptic_config.enable;
             break;
         case SOLENOID_KEY_MODE_ALL:
         default:
-            allow_fire = haptic_config.enable && (!is_mod_or_layer || is_special);
+            allow_fire = haptic_config.enable;
             break;
     }
     if (allow_fire) {
         bool trigger = record->event.pressed ? (haptic_config.feedback < 2) : (haptic_config.feedback > 0);
         if (trigger) {
-            uint8_t dwell = (is_special && solenoid_ext.special_dwell >= SOLENOID_MIN_DWELL)
-                                ? solenoid_ext.special_dwell
-                                : haptic_config.dwell;
-            solenoid_set_dwell(dwell);
-            solenoid_fire();
+            uint16_t spec_t  = solenoid_ext_get_special_dwell_tenths();
+            uint16_t dwell_t = (is_special && spec_t >= SOLENOID_MIN_DWELL_TENTHS)
+                                   ? spec_t
+                                   : haptic_get_dwell_tenths();
+            solenoid_fire_tenths(dwell_t);
         }
     }
     return false;
@@ -106,8 +122,7 @@ uint8_t solenoid_ext_cycle_mode(void) {
     solenoid_ext_ensure_loaded();
     solenoid_ext.key_mode = (solenoid_ext.key_mode + 1) % 3;
     eeconfig_update_user(solenoid_ext.raw);
-    solenoid_set_dwell(haptic_config.dwell);
-    solenoid_fire();
+    solenoid_fire_tenths(haptic_get_dwell_tenths());
     return solenoid_ext.key_mode;
 }
 #endif
@@ -321,17 +336,26 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
         case UTIL_COMM_GET_SOLENOID:
             #ifdef SOLENOID_ENABLE
             solenoid_ext_ensure_loaded();
-            response[2] = UTIL_COMM_RESPONSE_OK;
-            response[3] = haptic_config.enable ? 1 : 0;
-            response[4] = haptic_config.dwell;
-            response[5] = SOLENOID_MIN_DWELL;
-            response[6] = SOLENOID_MAX_DWELL;
-            response[7] = haptic_config.feedback;
-            response[8] = haptic_config.buzz ? 1 : 0;
-            response[9] = solenoid_ext.key_mode;
-            response[10] = solenoid_ext.special_mask;
-            response[11] = solenoid_ext.special_dwell;
-            response[12] = 1;
+            {
+                uint16_t dt = haptic_get_dwell_tenths();
+                uint16_t st = solenoid_ext_get_special_dwell_tenths();
+                response[2]  = UTIL_COMM_RESPONSE_OK;
+                response[3]  = haptic_config.enable ? 1 : 0;
+                response[4]  = haptic_config.dwell;
+                response[5]  = SOLENOID_MIN_DWELL;
+                response[6]  = SOLENOID_MAX_DWELL;
+                response[7]  = haptic_config.feedback;
+                response[8]  = haptic_config.buzz ? 1 : 0;
+                response[9]  = solenoid_ext.key_mode;
+                response[10] = solenoid_ext.special_mask;
+                response[11] = solenoid_ext.special_dwell;
+                response[12] = 2;
+                response[13] = dt & 0xFF;
+                response[14] = (dt >> 8) & 0xFF;
+                response[15] = st & 0xFF;
+                response[16] = (st >> 8) & 0xFF;
+                response[17] = SOLENOID_MIN_DWELL_TENTHS;
+            }
             #endif
             break;
         case UTIL_COMM_SET_SOLENOID:
@@ -345,12 +369,30 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                         haptic_disable();
                     }
                 }
-                if (data[4] != 0xFF) {
-                    uint8_t dwell = data[4];
-                    if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
-                    if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
-                    solenoid_set_dwell(dwell);
-                    haptic_set_dwell(dwell);
+                if (data[10] == 2) {
+                    uint16_t dt = data[11] | ((uint16_t)data[12] << 8);
+                    if (dt != 0xFFFF) {
+                        haptic_set_dwell_tenths(dt);
+                    }
+                    uint16_t st = data[13] | ((uint16_t)data[14] << 8);
+                    if (st != 0xFFFF) {
+                        solenoid_ext_set_special_dwell_tenths(st);
+                    }
+                } else {
+                    if (data[4] != 0xFF) {
+                        uint8_t dwell = data[4];
+                        if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
+                        if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
+                        haptic_set_dwell_tenths((uint16_t)dwell * 10);
+                    }
+                    if (data[9] != 0xFF) {
+                        uint8_t sd = data[9];
+                        if (sd != 0) {
+                            if (sd < SOLENOID_MIN_DWELL) sd = SOLENOID_MIN_DWELL;
+                            if (sd > SOLENOID_MAX_DWELL) sd = SOLENOID_MAX_DWELL;
+                        }
+                        solenoid_ext_set_special_dwell_tenths((uint16_t)sd * 10);
+                    }
                 }
                 if (data[5] < HAPTIC_FEEDBACK_MAX) {
                     haptic_set_feedback(data[5]);
@@ -364,41 +406,49 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
                 if (data[8] != 0xFF) {
                     solenoid_ext.special_mask = data[8] & 0x3F;
                 }
-                if (data[9] != 0xFF) {
-                    uint8_t sd = data[9];
-                    if (sd != 0) {
-                        if (sd < SOLENOID_MIN_DWELL) sd = SOLENOID_MIN_DWELL;
-                        if (sd > SOLENOID_MAX_DWELL) sd = SOLENOID_MAX_DWELL;
-                    }
-                    solenoid_ext.special_dwell = sd;
-                }
                 eeconfig_update_user(solenoid_ext.raw);
-                response[2] = UTIL_COMM_RESPONSE_OK;
-                response[3] = haptic_config.enable ? 1 : 0;
-                response[4] = haptic_config.dwell;
-                response[5] = SOLENOID_MIN_DWELL;
-                response[6] = SOLENOID_MAX_DWELL;
-                response[7] = haptic_config.feedback;
-                response[8] = haptic_config.buzz ? 1 : 0;
-                response[9] = solenoid_ext.key_mode;
-                response[10] = solenoid_ext.special_mask;
-                response[11] = solenoid_ext.special_dwell;
-                response[12] = 1;
+                {
+                    uint16_t dt = haptic_get_dwell_tenths();
+                    uint16_t st = solenoid_ext_get_special_dwell_tenths();
+                    response[2]  = UTIL_COMM_RESPONSE_OK;
+                    response[3]  = haptic_config.enable ? 1 : 0;
+                    response[4]  = haptic_config.dwell;
+                    response[5]  = SOLENOID_MIN_DWELL;
+                    response[6]  = SOLENOID_MAX_DWELL;
+                    response[7]  = haptic_config.feedback;
+                    response[8]  = haptic_config.buzz ? 1 : 0;
+                    response[9]  = solenoid_ext.key_mode;
+                    response[10] = solenoid_ext.special_mask;
+                    response[11] = solenoid_ext.special_dwell;
+                    response[12] = 2;
+                    response[13] = dt & 0xFF;
+                    response[14] = (dt >> 8) & 0xFF;
+                    response[15] = st & 0xFF;
+                    response[16] = (st >> 8) & 0xFF;
+                    response[17] = SOLENOID_MIN_DWELL_TENTHS;
+                }
             }
             #endif
             break;
         case UTIL_COMM_TEST_SOLENOID:
             #ifdef SOLENOID_ENABLE
             {
-                uint8_t dwell = data[3];
-                if (dwell == 0) {
-                    dwell = haptic_config.dwell;
+                if (data[4] == 2) {
+                    uint16_t dt = data[5] | ((uint16_t)data[6] << 8);
+                    if (dt == 0) {
+                        dt = haptic_get_dwell_tenths();
+                    }
+                    solenoid_fire_tenths(dt);
                 } else {
-                    if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
-                    if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
+                    uint8_t dwell = data[3];
+                    if (dwell == 0) {
+                        solenoid_fire_tenths(haptic_get_dwell_tenths());
+                    } else {
+                        if (dwell < SOLENOID_MIN_DWELL) dwell = SOLENOID_MIN_DWELL;
+                        if (dwell > SOLENOID_MAX_DWELL) dwell = SOLENOID_MAX_DWELL;
+                        solenoid_fire_tenths((uint16_t)dwell * 10);
+                    }
                 }
-                solenoid_set_dwell(dwell);
-                solenoid_fire();
                 response[2] = UTIL_COMM_RESPONSE_OK;
             }
             #endif
